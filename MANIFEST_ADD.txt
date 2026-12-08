@@ -1,0 +1,20 @@
+Tambahkan ke app/src/main/AndroidManifest.xml
+
+Di dalam <manifest> (di atas <application>):
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+Di dalam <application>:
+    <service
+        android:name=".MicService"
+        android:exported="false"
+        android:foregroundServiceType="microphone" />
+
+Untuk memulai dari MainActivity (setelah izin RECORD_AUDIO dan POST_NOTIFICATIONS diberikan):
+    startForegroundService(new Intent(this, MicService.class));
+Untuk menghentikan:
+    stopService(new Intent(this, MicService.class));
+
+Permission dimintai saat runtime lewat requestPermissions(...) di MainActivity.
