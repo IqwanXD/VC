@@ -1,18 +1,12 @@
-# VC — Voice Changer (A51 Android 13 experimental)
+# Voice Changer (VC)
 
-Aplikasi Android voice changer dengan DSP native dan percobaan virtual audio input menggunakan proses shell Shizuku. Tidak memerlukan root; Shizuku harus berjalan melalui Wireless Debugging sebagai UID shell 2000.
+Single APK voice changer project with a shared Oboe/native DSP engine and capability-based virtual-input method selection.
 
-## Fitur
-- Pemrosesan suara native / Oboe.
-- Pitch, vocoder mix, modulasi, dan noise gate.
-- Monitor audio lokal.
-- Eksperimen AudioPolicy virtual input Android 13+ melalui proses `app_process` Shizuku.
+- Min Android: API 21 (Android 5.0)
+- ABIs: arm64-v8a, armeabi-v7a
+- Android 13+: experimental Shizuku / AudioPolicy virtual-input route
+- Android 5–12: compatibility audio/DSP path; universal system virtual microphone is not claimed
 
-## Peringatan
-Virtual input masih eksperimental. `AudioPolicy terdaftar` tidak membuktikan Discord/VN menerima suara hasil efek. Pengujian langsung pada Samsung Galaxy A51 Android 13 tetap diperlukan. API audio internal bukan API publik stabil. Lihat [VIRTUMIC_A51_EXPERIMENT.md](VIRTUMIC_A51_EXPERIMENT.md).
+See [MULTI_ANDROID_METHODS.md](MULTI_ANDROID_METHODS.md) and [VIRTUMIC_A51_EXPERIMENT.md](VIRTUMIC_A51_EXPERIMENT.md) before testing.
 
-## Referensi eksternal
-[ VirtuMic ](https://github.com/IndiTheo/VirtuMic) mendokumentasikan jalur virtual microphone Android 13+ melalui ADB shell. Shizuku mode upstream masih planned, jadi proyek ini menggunakan bridge shell eksperimental sendiri; bukan mengklaim menyematkan VirtuMic Core sebagai dependency Gradle.
-
-## Build APK
-Buka repository di Android Studio atau jalankan workflow GitHub Actions `Build VChanger APK`.
+**Important:** This project is experimental. A successful policy registration does not prove Discord, VN, or another app is receiving the processed microphone stream. Test on the target firmware and in each target app.

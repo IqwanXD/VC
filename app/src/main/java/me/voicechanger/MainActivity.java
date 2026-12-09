@@ -116,7 +116,7 @@ public class MainActivity extends Activity {
         root.addView(tvTitle);
 
         TextView tvSub = new TextView(this);
-        tvSub.setText("Oboe DSP • Android 13+ • Experimental Virtual Input");
+        tvSub.setText("One APK • Multi-Android • DSP + Virtual Input Methods");
         tvSub.setTextColor(Color.parseColor("#94A3B8"));
         tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         tvSub.setPadding(0, dp(2), 0, dp(14));
@@ -156,13 +156,12 @@ public class MainActivity extends Activity {
         root.addView(cardService);
 
         LinearLayout cardCompatibility = createCard("#172554", "#1D4ED8");
-        addSectionTitle(cardCompatibility, "UJI VIRTUAL INPUT — ANDROID 13+");
+        addSectionTitle(cardCompatibility, "METODE INPUT & KOMPATIBILITAS");
         TextView compatibilityText = new TextView(this);
-        compatibilityText.setText("1. Aktifkan Shizuku melalui Wireless Debugging.\n"
-                + "2. Berikan izin Shizuku kepada VC. Pastikan Shizuku berjalan sebagai UID shell (2000), bukan root.\n"
-                + "3. Aktifkan Voice Changer, lalu aktifkan Eksperimen Virtual Mic.\n"
-                + "4. Coba rekam dari aplikasi lain seperti Discord atau VN.\n\n"
-                + "Status AudioPolicy terdaftar hanya berarti injector berhasil membuat jalur audio. Itu belum membuktikan Discord/VN benar-benar menerima suara efek. Hasil bergantung pada firmware Samsung dan preset capture aplikasi tujuan.");
+        VirtualMicManager.Capability capability = VirtualMicManager.detect();
+        compatibilityText.setText(capability.title + "\n" + capability.detail + "\n\n"
+                + "Wireless Debugging setup:\n" + WirelessDebuggingHelper.getInstructions() + "\n\n"
+                + "Sesudah aktivasi, hidupkan Voice Changer lalu coba input Discord/VN. Status policy terdaftar bukan bukti bahwa aplikasi tujuan sudah menerima audio. Verifikasi melalui tes rekaman/voice test di aplikasi tujuan.");
         compatibilityText.setTextColor(Color.parseColor("#CBD5E1"));
         compatibilityText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         compatibilityText.setLineSpacing(dp(3), 1.0f);
@@ -241,9 +240,9 @@ public class MainActivity extends Activity {
             return;
         }
         try {
-            if (Build.VERSION.SDK_INT < 33) {
+            if (!VirtualMicManager.canAttemptVirtualInput()) {
                 switchShizuku.setChecked(false);
-                Toast.makeText(this, "Virtual input eksperimental memerlukan Android 13+", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Android ini hanya mendukung Audio Engine kompatibilitas; virtual input sistem belum tersedia.", Toast.LENGTH_LONG).show();
                 return;
             }
             if (!Shizuku.pingBinder()) {
