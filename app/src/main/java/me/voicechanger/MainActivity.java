@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
                         switchShizuku.setChecked(granted);
                     }
                     Toast.makeText(this,
-                            granted ? "Izin Shizuku aktif (Virtual Mic siap)" : "Izin Shizuku ditolak",
+                            granted ? "Izin Shizuku diberikan; injector belum aktif" : "Izin Shizuku ditolak",
                             Toast.LENGTH_SHORT).show();
                 }
             };
@@ -116,7 +116,7 @@ public class MainActivity extends Activity {
         root.addView(tvTitle);
 
         TextView tvSub = new TextView(this);
-        tvSub.setText("Pure Java • Headset Input • Shizuku Virtual Mic");
+        tvSub.setText("Oboe DSP • Android 13+ • Experimental Virtual Input");
         tvSub.setTextColor(Color.parseColor("#94A3B8"));
         tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         tvSub.setPadding(0, dp(2), 0, dp(14));
@@ -142,8 +142,8 @@ public class MainActivity extends Activity {
                 (btn, isChecked) -> toggleVoiceService(isChecked));
 
         switchShizuku = addSwitchRow(cardService,
-                "Stream ke DC / WA (Shizuku Virtual Mic)",
-                "Inject audio ke mikrofon sistem via Shizuku",
+                "Eksperimen Virtual Mic (Shizuku)",
+                "Android 13+ • proses shell UID 2000 • belum dijamin untuk semua aplikasi",
                 VoiceService.useShizukuVirtualMic,
                 (btn, isChecked) -> handleShizukuSwitch(isChecked));
 
@@ -154,6 +154,20 @@ public class MainActivity extends Activity {
                 (btn, isChecked) -> VoiceService.enableMonitorHeadset = isChecked);
 
         root.addView(cardService);
+
+        LinearLayout cardCompatibility = createCard("#172554", "#1D4ED8");
+        addSectionTitle(cardCompatibility, "UJI VIRTUAL INPUT — ANDROID 13+");
+        TextView compatibilityText = new TextView(this);
+        compatibilityText.setText("1. Aktifkan Shizuku melalui Wireless Debugging.\n"
+                + "2. Berikan izin Shizuku kepada VC. Pastikan Shizuku berjalan sebagai UID shell (2000), bukan root.\n"
+                + "3. Aktifkan Voice Changer, lalu aktifkan Eksperimen Virtual Mic.\n"
+                + "4. Coba rekam dari aplikasi lain seperti Discord atau VN.\n\n"
+                + "Status AudioPolicy terdaftar hanya berarti injector berhasil membuat jalur audio. Itu belum membuktikan Discord/VN benar-benar menerima suara efek. Hasil bergantung pada firmware Samsung dan preset capture aplikasi tujuan.");
+        compatibilityText.setTextColor(Color.parseColor("#CBD5E1"));
+        compatibilityText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        compatibilityText.setLineSpacing(dp(3), 1.0f);
+        cardCompatibility.addView(compatibilityText);
+        root.addView(cardCompatibility);
 
         // Card 2: Parameter Vocoder & Pitch
         LinearLayout cardDsp = createCard("#1E293B", "#334155");
@@ -227,9 +241,19 @@ public class MainActivity extends Activity {
             return;
         }
         try {
+            if (Build.VERSION.SDK_INT < 33) {
+                switchShizuku.setChecked(false);
+                Toast.makeText(this, "Virtual input eksperimental memerlukan Android 13+", Toast.LENGTH_LONG).show();
+                return;
+            }
             if (!Shizuku.pingBinder()) {
                 switchShizuku.setChecked(false);
-                Toast.makeText(this, "Layanan Shizuku belum berjalan!", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Layanan Shizuku belum berjalan! Aktifkan Wireless Debugging.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (Shizuku.getUid() != 2000) {
+                switchShizuku.setChecked(false);
+                Toast.makeText(this, "Mode non-root memerlukan Shizuku UID shell (2000).", Toast.LENGTH_LONG).show();
                 return;
             }
             if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
@@ -250,11 +274,18 @@ public class MainActivity extends Activity {
             shizukuAlive = Shizuku.pingBinder();
         } catch (Throwable ignored) {}
 
+        String shizukuInfo = shizukuAlive ? "Terhubung" : "Tidak Aktif";
+        if (shizukuAlive) {
+            try {
+                shizukuInfo += " (UID " + Shizuku.getUid() + ")";
+            } catch (Throwable ignored) {}
+        }
         String statusText =
+                "• Android       : " + Build.VERSION.RELEASE + " / API " + Build.VERSION.SDK_INT + "\n" +
                 "• Status Engine : " + (VoiceService.isServiceRunning ? "AKTIF" : "MATI") + "\n" +
                 "• Input Mic     : " + VoiceService.activeInputName + "\n" +
-                "• Shizuku       : " + (shizukuAlive ? "Terhubung" : "Tidak Aktif") + "\n" +
-                "• Output Route  : " + VoiceService.routingStatus;
+                "• Shizuku       : " + shizukuInfo + "\n" +
+                "• Virtual Input : " + VoiceService.routingStatus;
         tvStatus.setText(statusText);
     }
 

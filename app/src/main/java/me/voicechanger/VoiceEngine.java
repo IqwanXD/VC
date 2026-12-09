@@ -29,6 +29,9 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import rikka.shizuku.Shizuku;
 
@@ -61,123 +64,6 @@ public class VoiceEngine {
 
     private final long dspHandle = NativeDsp.create();
 
-    private static boolean hiddenApiBypassed = false;
-
-    private static class Helper1 {
-        static Object dummyGet() { return null; }
-        @SuppressWarnings("unused")
-        void dummySet(String[] args) {}
-    }
-
-    private static class Helper2 {
-        static void m1() {}
-        static void m2() {}
-    }
-
-    private static boolean isValidNativePtr(long ptr) {
-        return ptr > 0x10000L && ptr < 0x0001000000000000L && (ptr & 3L) == 0L;
-    }
-
-    @SuppressLint({"PrivateApi", "DiscouragedPrivateApi"})
-    private static void bypassHiddenApi() {
-        if (hiddenApiBypassed || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-            return;
-        }
-        try {
-            Class<?> unsafeClass = Class.forName("sun.misc.Unsafe");
-            Field theUnsafeField = unsafeClass.getDeclaredField("theUnsafe");
-            theUnsafeField.setAccessible(true);
-            Object unsafe = theUnsafeField.get(null);
-
-            Method getIntAddr = unsafeClass.getMethod("getInt", long.class);
-            Method getLongObj = unsafeClass.getMethod("getLong", Object.class, long.class);
-            Method putLongObj = unsafeClass.getMethod("putLong", Object.class, long.class, long.class);
-
-            Method m1 = Helper2.class.getDeclaredMethod("m1");
-            Method m2 = Helper2.class.getDeclaredMethod("m2");
-            Method mGet = Helper1.class.getDeclaredMethod("dummyGet");
-            Method mSet = Helper1.class.getDeclaredMethod("dummySet", String[].class);
-
-            long artMethodOffset = -1;
-            long ptrH2 = 0;
-            long stride = 0;
-
-            for (long offA = 8; offA <= 64; offA += 4) {
-                long v1 = (Long) getLongObj.invoke(unsafe, m1, offA);
-                long v2 = (Long) getLongObj.invoke(unsafe, m2, offA);
-                long diff = Math.abs(v2 - v1);
-                if (isValidNativePtr(v1) && isValidNativePtr(v2) && diff >= 16 && diff <= 128 && (diff & 3L) == 0L) {
-                    artMethodOffset = offA;
-                    ptrH2 = Math.min(v1, v2);
-                    stride = diff;
-                    break;
-                }
-            }
-            if (artMethodOffset == -1) return;
-
-            long ptrH1 = (Long) getLongObj.invoke(unsafe, mGet, artMethodOffset);
-            long methodsOffset = -1;
-            long headerPad = 8;
-
-            for (long offC = 8; offC <= 256; offC += 4) {
-                long base1 = (Long) getLongObj.invoke(unsafe, Helper1.class, offC);
-                long base2 = (Long) getLongObj.invoke(unsafe, Helper2.class, offC);
-                if (isValidNativePtr(base1) && isValidNativePtr(base2)) {
-                    long delta1 = ptrH1 - base1;
-                    long delta2 = ptrH2 - base2;
-                    if (delta1 >= 4 && delta1 <= 512 && delta2 >= 4 && delta2 <= 512
-                            && (delta1 % stride) == (delta2 % stride)) {
-                        methodsOffset = offC;
-                        headerPad = delta1 % stride;
-                        break;
-                    }
-                }
-            }
-            if (methodsOffset == -1) return;
-
-            Class<?> vmRuntimeClass = Class.forName("dalvik.system.VMRuntime");
-            long vmMethodsPtr = (Long) getLongObj.invoke(unsafe, vmRuntimeClass, methodsOffset);
-            if (!isValidNativePtr(vmMethodsPtr)) return;
-
-            int vmMethodCount = (Integer) getIntAddr.invoke(unsafe, vmMethodsPtr);
-            long origM1 = (Long) getLongObj.invoke(unsafe, m1, artMethodOffset);
-            long getRuntimeArt = 0;
-            long setExemptionsArt = 0;
-
-            try {
-                for (int i = 0; i < vmMethodCount; i++) {
-                    long candidate = vmMethodsPtr + headerPad + (i * stride);
-                    putLongObj.invoke(unsafe, m1, artMethodOffset, candidate);
-                    String name = m1.getName();
-                    int paramCount = m1.getParameterTypes().length;
-                    if ("getRuntime".equals(name) && paramCount == 0) {
-                        getRuntimeArt = candidate;
-                    } else if ("setHiddenApiExemptions".equals(name) && paramCount == 1) {
-                        setExemptionsArt = candidate;
-                    }
-                }
-            } finally {
-                putLongObj.invoke(unsafe, m1, artMethodOffset, origM1);
-            }
-
-            if (getRuntimeArt != 0 && setExemptionsArt != 0) {
-                long origGet = (Long) getLongObj.invoke(unsafe, mGet, artMethodOffset);
-                long origSet = (Long) getLongObj.invoke(unsafe, mSet, artMethodOffset);
-                try {
-                    putLongObj.invoke(unsafe, mGet, artMethodOffset, getRuntimeArt);
-                    Object vmRuntime = mGet.invoke(null);
-
-                    putLongObj.invoke(unsafe, mSet, artMethodOffset, setExemptionsArt);
-                    mSet.invoke(vmRuntime, (Object) new String[]{"L"});
-                    hiddenApiBypassed = true;
-                } finally {
-                    putLongObj.invoke(unsafe, mGet, artMethodOffset, origGet);
-                    putLongObj.invoke(unsafe, mSet, artMethodOffset, origSet);
-                }
-            }
-        } catch (Throwable ignored) {}
-    }
-
     private final AudioDeviceCallback deviceCallback = new AudioDeviceCallback() {
         @Override
         public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
@@ -198,6 +84,7 @@ public class VoiceEngine {
     public void start() {
         if (running) return;
         running = true;
+        VoiceService.routingStatus = "Monitor lokal; virtual input nonaktif";
         audioManager.registerAudioDeviceCallback(deviceCallback, new Handler(Looper.getMainLooper()));
         audioThread = new Thread(this::runAudioPipeline, "PureVoiceDspThread");
         audioThread.start();
@@ -427,7 +314,13 @@ public class VoiceEngine {
 
     private void setupShizukuVirtualMic() {
         try {
-            if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            if (Build.VERSION.SDK_INT < 33) {
+                VoiceService.useShizukuVirtualMic = false;
+                VoiceService.routingStatus = "Virtual input memerlukan Android 13+";
+                return;
+            }
+            if (!Shizuku.pingBinder() || Shizuku.getUid() != 2000
+                    || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
                 VoiceService.useShizukuVirtualMic = false;
                 VoiceService.routingStatus = "Izin Shizuku belum aktif";
                 return;
@@ -451,7 +344,19 @@ public class VoiceEngine {
                     null, new String[]{"/system/bin/sh", "-c", shellCmd}, null, null);
 
             InputStream rawStdout = injectorProcess.getInputStream();
-            String firstLine = readLineAscii(rawStdout);
+            FutureTask<String> helloTask = new FutureTask<>(() -> readLineAscii(rawStdout));
+            Thread helloThread = new Thread(helloTask, "VirtuMicHandshake");
+            helloThread.setDaemon(true);
+            helloThread.start();
+            String firstLine;
+            try {
+                firstLine = helloTask.get(10, TimeUnit.SECONDS);
+            } catch (TimeoutException timeout) {
+                teardownShizukuVirtualMic();
+                VoiceService.useShizukuVirtualMic = false;
+                VoiceService.routingStatus = "Shell injector timeout (10 detik)";
+                return;
+            }
 
             if ("READY_SHELL_MIC".equals(firstLine) || "READY_PIPE_MIC".equals(firstLine)) {
                 injectorOut = new DataOutputStream(new BufferedOutputStream(injectorProcess.getOutputStream()));
@@ -461,9 +366,9 @@ public class VoiceEngine {
 
                 if (shellMicMode) {
                     startShellMonitorReader(rawStdout);
-                    VoiceService.routingStatus = "Injector aktif, mix terdaftar (belum terverifikasi di DC/WA)";
+                    VoiceService.routingStatus = "AudioPolicy terdaftar; uji input Discord/VN diperlukan";
                 } else {
-                    VoiceService.routingStatus = "Injector aktif (pipe), mix terdaftar (belum terverifikasi di DC/WA)";
+                    VoiceService.routingStatus = "AudioPolicy pipe aktif; uji input Discord/VN diperlukan";
                 }
             } else {
                 String errDetail = (firstLine != null) ? firstLine : readAllStream(injectorProcess.getErrorStream());
@@ -667,10 +572,14 @@ public class VoiceEngine {
         NoiseSuppressor shellNs = null;
 
         try {
+            if (Build.VERSION.SDK_INT < 33) {
+                System.out.println("ERROR_ANDROID_13_REQUIRED");
+                System.out.flush();
+                return;
+            }
             int appUid = (args != null && args.length > 0) ? Integer.parseInt(args[0]) : -1;
 
             Looper.prepareMainLooper();
-            bypassHiddenApi();
 
             Class<?> atClass = Class.forName("android.app.ActivityThread");
             Object at = atClass.getMethod("systemMain").invoke(null);
@@ -725,7 +634,7 @@ public class VoiceEngine {
             AudioFormat mixFormat = new AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setSampleRate(SAMPLE_RATE)
-                    .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build();
 
             mixBuilderClass.getDeclaredMethod("setFormat", AudioFormat.class).invoke(mixBuilder, mixFormat);
